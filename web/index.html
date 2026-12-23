@@ -17,6 +17,7 @@
   <nav>
     <a href="#insole" data-tab="insole">Insole</a>
     <a href="#model" data-tab="model">Any model</a>
+    <a href="#filaments" data-tab="filaments">My filaments</a>
     <a href="#science" data-tab="science">The science</a>
     <a href="#guide" data-tab="guide">Guide</a>
   </nav>
@@ -25,10 +26,10 @@
 <section class="hero">
   <p class="eyebrow">For the Snapmaker U1 · four toolheads · graded stiffness</p>
   <h1>Paint <em>stiffness</em>,<br />not colour.</h1>
-  <p class="lede">Full Spectrum mixes four filaments into a hundred colours. SHORE mixes them into a continuous range of stiffness, from a 1 MPa TPU lattice to solid PLA at 3,500 MPa, and writes a 3MF that opens in Snapmaker Orca with every material already on its toolhead.</p>
+  <p class="lede">Full Spectrum mixes four filaments into a hundred colours. SHORE mixes them into a continuous range of stiffness, from a 1 MPa TPU lattice to solid PLA at 3,500 MPa, and writes a 3MF for Snapmaker Orca with every material already on its toolhead.</p>
   <div class="spectrum" aria-hidden="true"><span>1 MPa</span><i></i><span>3,500 MPa</span></div>
   <ul class="uses" aria-label="What SHORE compiles">
-    <li><b>Any STL</b> + stiffness zones</li><li>Offloading insoles</li><li>Tool grips</li><li>Soft robot fingers</li><li>Bumpers and cases</li><li>Graded test bars</li>
+    <li><b>Any STL, 3MF or OBJ</b> + stiffness zones</li><li>Offloading insoles</li><li>Tool grips</li><li>Soft robot fingers</li><li>Bumpers and cases</li><li>Graded test bars</li>
   </ul>
 </section>
 
@@ -56,6 +57,9 @@
     </fieldset>
     <button id="goInsole" class="cta">Build the insole</button>
     <div class="progress" id="progInsole"><i></i><span></span></div>
+    <p class="info using"></p>
+    <div class="project"><button type="button" data-project="save">Save project</button><button type="button" data-project="open">Open</button><button type="button" data-project="share">Share</button></div>
+    <p class="info project-note" role="status"></p>
   </div>
   <div class="results" id="resInsole">
     <div class="maps">
@@ -72,8 +76,8 @@
 <section id="tab-model" class="tab" hidden>
   <div class="panel controls">
     <h2>Any model</h2>
-    <p class="muted">Load an STL, say where it should be soft or stiff, and SHORE fills it with graded gyroids of your loaded filaments.</p>
-    <label>Model (STL)<input type="file" id="stl" accept=".stl" /></label>
+    <p class="muted">Load a model, say where it should be soft or stiff, and SHORE fills it with graded gyroids of your loaded filaments.</p>
+    <label>Model <span class="hint">STL, OBJ, or a 3MF from Orca, Bambu Studio, MakerWorld or CAD</span><input type="file" id="stl" accept=".stl,.obj,.3mf" /></label>
     <p class="info" id="modelInfo" role="status"></p><button type="button" class="link" id="stlSample" hidden>Use the sample shape</button>
     <label>Start from<select id="preset">
       <option value="grip">Tool handle: soft skin, stiff core</option>
@@ -96,10 +100,51 @@
     <label class="check"><input type="checkbox" id="voids" checked /> Open lattice for the softest zones <span class="hint">air inside, a closed skin outside; reaches about 1 MPa</span></label>
     <button id="goModel" class="cta">Compile</button>
     <div class="progress" id="progModel"><i></i><span></span></div>
+    <p class="info using"></p>
+    <div class="project"><button type="button" data-project="save">Save project</button><button type="button" data-project="open">Open</button><button type="button" data-project="share">Share</button></div>
+    <p class="info project-note" role="status"></p>
   </div>
   <div class="results">
-    <div class="viewer tall" id="viewModel"><p class="placeholder">Load an STL, or press Compile to try the sample shape.</p></div>
+    <div class="viewer tall" id="viewModel"><p class="placeholder">Load a model, or press Compile to try the sample shape.</p></div>
     <div class="out" id="outModel"></div>
+  </div>
+</section>
+
+<section id="tab-filaments" class="tab" hidden>
+  <div class="panel controls">
+    <h2>Measure your filament</h2>
+    <p class="muted">Brands differ, and TPU most of all. Print one bar, hang a weight on it, and SHORE builds with your number.</p>
+    <ol class="steps">
+      <li><button type="button" class="link" id="bars">Download the test bars (3MF)</button> and print them solid. <span class="info" id="barsNote" role="status"></span></li>
+      <li>Lay a bar flat across two supports, and hang the weight at the middle.</li>
+      <li>Measure how far the middle drops when the weight goes on.</li>
+    </ol>
+    <label>Filament<select id="barName"></select></label>
+    <div class="row">
+      <label>Weight (g)<input type="number" id="barMass" min="0" step="any" /></label>
+      <label>Drop at the middle (mm)<input type="number" id="barSag" min="0" step="any" /></label>
+    </div>
+    <div class="row three">
+      <label>Between supports<input type="number" id="barSpan" min="0" step="any" /></label>
+      <label>Bar width<input type="number" id="barWidth" min="0" step="any" /></label>
+      <label>Bar height<input type="number" id="barHeight" min="0" step="any" /></label>
+    </div>
+    <p class="hint">In mm. Measure the height with calipers: 5% there moves the result by 15%.</p>
+    <p class="info" id="bendOut" role="status"></p>
+    <button type="button" id="keepBend" class="cta" disabled>Use this in every build</button>
+  </div>
+  <div class="results">
+    <div class="card">
+      <h3>Filament stiffness</h3>
+      <div class="scroll"><table class="filaments"><thead><tr><th>Filament</th><th>Built in</th><th>Yours, MPa</th><th></th></tr></thead><tbody id="filamentRows"></tbody></table></div>
+      <p class="hint">You can also type a value from a datasheet. Your values stay in this browser and travel with a saved project.</p>
+    </div>
+    <div class="card">
+      <h3>What it changes</h3>
+      <div id="reach"></div>
+      <p class="key" id="reachKey"></p>
+      <p class="hint">The same gyroid gives a different stiffness with a different filament. SHORE moves the sheet thickness so that the part still comes out at the MPa you asked for.</p>
+    </div>
   </div>
 </section>
 
@@ -122,16 +167,27 @@
   <h2>From SHORE to a print on the U1</h2>
   <ol>
     <li>Load the filaments SHORE expects on the toolheads you chose (for the insole: TPU 85A on T0, TPU 95A on T1).</li>
+    <li>For parts that have to hit a number, print the test bars under <a href="#filaments">My filaments</a> first and enter what you measure.</li>
     <li>Open the downloaded 3MF in Snapmaker Orca. It is one object made of parts, each part already on its toolhead.</li>
     <li>Keep infill at 100% and walls at 2: the lattice is in the geometry, so the slicer prints it solid.</li>
     <li>Use the stock U1 TPU profiles, slow outer walls for TPU 85A, and the prime tower on.</li>
     <li>Slice and print. The U1 swaps heads instead of purging one nozzle, so mixing two materials in every layer mostly costs time, plus a little filament for the prime tower.</li>
   </ol>
   <h3>What the numbers mean</h3>
-  <p>Pressures come from a contact model: plantar tissue in series with the insole, lattice densification at 50% strain, the same total load as the input map. It shows how shape and grading move load, and it is not a clinical device. SHORE has not been tested on a physical U1 yet. Moduli come from the simulated catalogue; printed TPU varies by brand, so the material constants are editable in the Python package.</p>
+  <p>Pressures come from a contact model: plantar tissue in series with the insole, lattice densification at 50% strain, the same total load as the input map. It shows how shape and grading move load, and it is not a clinical device. SHORE has not been tested on a physical U1 yet. Moduli come from the simulated catalogue; printed TPU varies by brand, so measure yours under <a href="#filaments">My filaments</a> before a part that matters.</p>
   <p class="muted">Command line, tests and source: see the <a href="https://github.com/let-the-dreamers-rise/shore#readme">repository README</a>.</p>
 </section>
 </main>
+
+<input type="file" id="projectFile" accept=".json" hidden />
+<dialog id="share" aria-labelledby="shareTitle">
+  <h3 id="shareTitle">Share these settings</h3>
+  <p class="muted">Whoever opens the link gets your zones, filaments and measurements, ready to build.</p>
+  <input type="text" id="shareLink" readonly aria-label="Link" />
+  <p class="info" id="shareNote"></p>
+  <div class="ways"><button type="button" id="shareCopy">Copy link</button><a id="shareWhatsApp" target="_blank" rel="noopener">WhatsApp</a><a id="shareTelegram" target="_blank" rel="noopener">Telegram</a><button type="button" id="shareMore" hidden>More…</button></div>
+  <form method="dialog"><button class="link">Close</button></form>
+</dialog>
 
 <footer><span>SHORE · Snapmaker U1 Innovation Fund, Phase 2</span><span><a href="https://github.com/let-the-dreamers-rise/shore">Source (MIT)</a> · Not a medical device.</span></footer>
 <script type="module" src="./dist/app.js"></script>

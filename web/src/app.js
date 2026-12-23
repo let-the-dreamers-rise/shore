@@ -1,7 +1,12 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import catalogue from "../../shore/catalogue.json";
-import { bounds, checkSize, checkSpec, readSTL } from "./core.js";
+import contrast from "../../shore/contrast.json";
+import { BAR, FILAMENTS, barHeight, bendModulus, checkModulus, measuredMaterials, rescale, suggestedMass } from "./calibrate.js";
+import { MATERIALS, bounds, buildCurves, checkSize, checkSpec, readSTL } from "./core.js";
+import { readModel, toSTL } from "./formats.js";
+import { fromLink, fromText, toFile, toLink } from "./project.js";
+import { build3MFStream } from "./threemf.js";
 
 const COLORS = { "TPU 85A": 0xf0eadc, "TPU 95A": 0xff7a1a, PETG: 0xc0359a, PLA: 0x2f7bff };
 const $ = (s) => document.querySelector(s);
@@ -9,10 +14,12 @@ const node = (tag, text, cls) => { const e = document.createElement(tag); if (te
 
 // ---------- tabs ----------
 function show() {
+  if (openLink()) return;
   const asked = location.hash.slice(1), tab = document.getElementById(`tab-${asked}`) ? asked : "insole";
   document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   if (tab === "science") drawChart();
+  if (tab === "filaments") drawFilaments();
 }
 addEventListener("hashchange", () => { show(); document.querySelector(".tab:not([hidden])").scrollIntoView(); });
 addEventListener("resize", () => { if (location.hash === "#science") drawChart(); });
@@ -153,12 +160,29 @@ const stat = (big, small) => { const d = node("div", undefined, "stat"); d.appen
 const partStats = (parts) => parts.map((p) => stat(p.toolhead, `${p.material} · ${p.grams.toFixed(p.grams < 10 ? 1 : 0)} g`));
 
 const urls = new Map();
-function showResult(out, stats, blob, name) {
+function save(blob, name) {
+  const a = node("a"), url = URL.createObjectURL(blob);
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const FORMATS = [["stl", "STL per filament", "zip", "for any other slicer"], ["vtk", "Stiffness field", "vtk", "for ParaView or a simulation"]];
+// `again(format)` repeats the build and hands back the file in another format.
+function showResult(out, stats, blob, name, again) {
   if (urls.has(out)) URL.revokeObjectURL(urls.get(out));
   const url = URL.createObjectURL(blob), row = node("div", undefined, "dl"), link = node("a", "Download 3MF");
   urls.set(out, url); link.href = url; link.download = name;
-  row.append(node("span", `${name} · ${(blob.size / 1e6).toFixed(1)} MB · opens in Snapmaker Orca with each part on its toolhead`), link);
-  out.replaceChildren(...stats, row);
+  row.append(node("span", `${name} · ${(blob.size / 1e6).toFixed(1)} MB · each part on its toolhead in Snapmaker Orca`), link);
+  const more = node("div", undefined, "more"), said = node("span", "", "bad");
+  more.append(node("span", "Also save as"), ...FORMATS.map(([format, label, ext, use]) => {
+    const b = node("button", `${label} (.${ext})`); b.type = "button"; b.title = use;
+    b.addEventListener("click", async () => {
+      b.disabled = true; said.textContent = "";
+      try { save((await again(format)).blob, name.replace(/3mf$/, ext)); } catch (e) { said.textContent = e.message; }
+      b.disabled = false;
+    });
+    return b;
+  }), said);
+  out.replaceChildren(...stats, row, more);
 }
 // A failed build takes the earlier result off the screen, so that nobody downloads or reads the wrong one.
 function showError(out, viewer, e) {
@@ -195,8 +219,9 @@ $("#goInsole").addEventListener("click", async () => {
     await reading;
     const { toolOf, materials } = tools("tool");
     if (!materials.length) throw new Error("Load at least one filament.");
-    const res = await run({ kind: "insole", catalogue, materials, toolOf, image: map, peak: numberIn("#peak", "The peak pressure (kPa)"),
-      length: numberIn("#length", "The insole length (mm)"), tissueModulus: +$("#tissue").value, maxContour: numberIn("#contour", "Max shaping (mm)"), base: 6 }, $("#progInsole"), $("#goInsole"));
+    const job = { kind: "insole", catalogue, contrast, measured: { ...measured }, materials, toolOf, image: map, peak: numberIn("#peak", "The peak pressure (kPa)"),
+      length: numberIn("#length", "The insole length (mm)"), tissueModulus: +$("#tissue").value, maxContour: numberIn("#contour", "Max shaping (mm)"), base: 6 };
+    const res = await run(job, $("#progInsole"), $("#goInsole"));
     const vmax = Math.max(...res.pFlat);
     paint($("#mFlat"), res.pFlat, res.inside, res.nx, res.ny, 0, vmax, inferno);
     paint($("#mShape"), res.pShape, res.inside, res.nx, res.ny, 0, vmax, inferno);
@@ -206,7 +231,7 @@ $("#goInsole").addEventListener("click", async () => {
     $("#kShore").textContent = fmt(res.stats.peakShore); $("#kStiff").textContent = `${res.stats.softest.toFixed(1)}–${Math.round(res.stats.stiffest)} MPa`;
     view($("#viewInsole"), res.preview, 0.45);
     const cut = 100 * (1 - res.stats.peakShore / res.stats.peakFlat);
-    showResult(out, [stat(`${cut.toFixed(0)}%`, "lower peak pressure than the flat insole (simulated)"), ...partStats(res.parts)], res.blob, "shore-insole.3mf");
+    showResult(out, [stat(`${cut.toFixed(0)}%`, "lower peak pressure than the flat insole (simulated)"), ...partStats(res.parts)], res.blob, "shore-insole.3mf", (format) => run({ ...job, format }, $("#progInsole"), $("#goInsole")));
   } catch (e) {
     showError(out, $("#viewInsole"), e);
     for (const id of ["Flat", "Shape", "Shore", "Stiff"]) { const f = $(`#m${id}`).parentElement; f.classList.remove("ready"); f.querySelector(".wait").textContent = "No result"; $(`#k${id}`).textContent = "–"; $(`#m${id}`).width = 0; }
@@ -309,12 +334,14 @@ document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click
       : { type, min: at(0.25, 0.25, 0.25), max: at(0.75, 0.75, 0.75), E: 2000, blend: r1(thin / 8) });
   edited(true);
 }));
-$("#stl").addEventListener("change", (e) => { reading = readModel(e); });
-async function readModel(e) {
+$("#stl").addEventListener("change", (e) => { reading = loadModel(e); });
+async function loadModel(e) {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    useModel(file.name, await file.arrayBuffer());
+    const { stl, note } = await readModel(file.name, await file.arrayBuffer());
+    useModel(file.name, stl);
+    if (note) $("#modelInfo").textContent += ` ${note}`;
     model.own = true;
     setPreset();                        // zones of the visitor's own stay as they are
   } catch (err) {
@@ -329,12 +356,7 @@ $("#stlSample").addEventListener("click", () => {
   if ($("#preset").value === "custom") useModel("Sample handle", sampleHandle()); else setPreset();
 });
 
-function stlFrom(v, f) {
-  const buf = new ArrayBuffer(84 + 50 * f.length), dv = new DataView(buf);
-  dv.setUint32(80, f.length, true);
-  f.forEach((t, n) => t.forEach((vi, k) => v[vi].forEach((c, a) => dv.setFloat32(84 + n * 50 + 12 + k * 12 + a * 4, c, true))));
-  return buf;
-}
+const stlFrom = (v, f) => toSTL(f.flat().map((n) => v[n]));
 function sampleHandle() {
   // 80 mm handle, 20 mm diameter, axis along x, resting on z = 0
   const L = 80, R = 10, N = 48, v = [], f = [];
@@ -362,14 +384,15 @@ $("#goModel").addEventListener("click", async () => {
     const { toolOf, materials } = tools("mtool");
     if (!materials.length) throw new Error("Load at least one filament.");
     if (!specError(() => checkSpec(JSON.parse($("#spec").value)))) throw new Error("Fix the stiffness zones first.");
-    if (!model.stl) throw new Error("Load an STL first.");
-    const res = await run({ kind: "model", catalogue, materials, toolOf, spec: model.spec, stl: model.stl, period: 16, voids: $("#voids").checked }, $("#progModel"), $("#goModel"));
+    if (!model.stl) throw new Error("Load a model first.");
+    const job = { kind: "model", catalogue, contrast, measured: { ...measured }, materials, toolOf, spec: structuredClone(model.spec), stl: model.stl, period: 16, voids: $("#voids").checked };
+    const res = await run(job, $("#progModel"), $("#goModel"));
     view($("#viewModel"), res.preview, 0.5);
     const pct = (v) => `${v < 0.01 ? "Under 1" : Math.round(100 * v)}% of the part`;
     const notes = [];
     if (res.softer) notes.push(`${pct(res.softer)} should be softer than these filaments reach, so it gets their softest, ${res.reach[0].toFixed(1)} MPa.`);
     if (res.stiffer) notes.push(`${pct(res.stiffer)} should be stiffer than these filaments reach, so it gets their stiffest, ${Math.round(res.reach[1]).toLocaleString("en")} MPa.`);
-    showResult(out, [...partStats(res.parts), ...notes.map((t) => node("p", t, "info wide"))], res.blob, `shore-${name.replace(/\.stl$/i, "").replace(/\s+/g, "-").toLowerCase()}.3mf`);
+    showResult(out, [...partStats(res.parts), ...notes.map((t) => node("p", t, "info wide"))], res.blob, `shore-${name.replace(/\.(stl|obj|3mf)$/i, "").replace(/\s+/g, "-").toLowerCase()}.3mf`, (format) => run({ ...job, format }, $("#progModel"), $("#goModel")));
   } catch (e) { showError(out, $("#viewModel"), e); }
   finally { $("#goModel").disabled = false; }
 });
@@ -412,7 +435,183 @@ function drawChart() {
   ctx.lineWidth = 1;
 }
 
+// ---------- my filaments ----------
+const STORE = "shore-measured";
+let measured = {};                      // filament name -> modulus in MPa
+try { const kept = JSON.parse(localStorage.getItem(STORE) ?? "{}"); measuredMaterials(kept); measured = kept; } catch { /* no storage, or an old entry: use the built-in values */ }
+const mpa = (v) => `${v < 100 ? v.toFixed(1) : Math.round(v).toLocaleString("en")} MPa`;
+
+function setMeasured(next) {
+  measuredMaterials(next);              // throws before anything changes
+  measured = next;
+  try { localStorage.setItem(STORE, JSON.stringify(measured)); } catch { /* private window: the values last until it closes */ }
+  drawMeasured();
+}
+function drawMeasured() {
+  const names = Object.keys(measured), text = names.length ? `Using your measured ${names.map((n) => `${n} (${mpa(measured[n])})`).join(", ")}.` : "";
+  document.querySelectorAll(".using").forEach((p) => { p.textContent = text; });
+  if (!$("#tab-filaments").hidden) drawFilaments();
+}
+
+function setBar() {
+  const name = $("#barName").value;
+  $("#barHeight").value = barHeight(name); $("#barWidth").value = BAR.width; $("#barSpan").value = BAR.span;
+  $("#barMass").value = suggestedMass(name); $("#barSag").value = "";
+  drawBend(); drawFilaments();
+}
+function readBend() {
+  const v = (id) => $(id).valueAsNumber;
+  return bendModulus({ mass: v("#barMass"), sag: v("#barSag"), span: v("#barSpan"), width: v("#barWidth"), height: v("#barHeight") });
+}
+function drawBend() {
+  const out = $("#bendOut"), name = $("#barName").value;
+  out.className = "info"; $("#keepBend").disabled = true;
+  if ($("#barSag").value === "") { out.textContent = "Type the sag to see the stiffness."; return; }
+  try {
+    const e = readBend();
+    checkModulus(name, e);
+    out.textContent = `Your ${name} is ${mpa(e)}, ${Math.abs(e / MATERIALS[name].modulus - 1) < 0.005 ? "the same as" : `${Math.round(100 * Math.abs(e / MATERIALS[name].modulus - 1))}% ${e > MATERIALS[name].modulus ? "stiffer" : "softer"} than`} SHORE's built-in value.`;
+    $("#keepBend").disabled = false;
+  } catch (e) { out.className = "info bad"; out.textContent = e.message; }
+}
+$("#barName").append(...FILAMENTS.map((m) => node("option", m.name)));
+$("#barName").addEventListener("change", setBar);
+for (const id of ["#barMass", "#barSag", "#barSpan", "#barWidth", "#barHeight"]) $(id).addEventListener("input", drawBend);
+$("#keepBend").addEventListener("click", () => {
+  const name = $("#barName").value, out = $("#bendOut");
+  try { const e = +readBend().toPrecision(3); setMeasured({ ...measured, [name]: e }); out.className = "info"; out.textContent = `Saved: ${name} is ${mpa(e)}. Every build now uses it.`; }
+  catch (e) { out.className = "info bad"; out.textContent = e.message; }
+});
+$("#bars").addEventListener("click", async () => {
+  const parts = FILAMENTS.map((m, n) => {
+    const { mtool } = [...document.querySelectorAll("[data-mtool]")].find((s) => s.value === m.name)?.dataset ?? {};
+    if (mtool === undefined) return null;
+    const y = n * (BAR.width + 8), h = barHeight(m.name), corners = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((c) => [c & 1 ? BAR.length : 0, y + (c & 2 ? BAR.width : 0), c & 4 ? h : 0]);
+    return { material: m.name, extruder: +mtool + 1, verts: new Float32Array(corners), faces: new Uint32Array([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]) };
+  }).filter(Boolean);
+  if (!parts.length) { $("#barsNote").textContent = "Load at least one filament under Any model first."; return; }
+  $("#barsNote").textContent = `Bars for ${parts.map((p) => `T${p.extruder - 1} ${p.material}`).join(", ")}, as loaded under Any model.`;
+  save(await build3MFStream(parts, "SHORE test bars"), "shore-test-bars.3mf");
+});
+
+function drawFilaments() {
+  $("#filamentRows").replaceChildren(...FILAMENTS.map((m) => {
+    const tr = node("tr"), input = node("input"), cell = node("td"), last = node("td"), reset = node("button", "Reset", "link"), fault = node("span", "", "bad");
+    input.type = "number"; input.step = "any"; input.min = 0; input.value = measured[m.name] ?? ""; input.placeholder = "not measured"; input.setAttribute("aria-label", `Your ${m.name} in MPa`);
+    input.addEventListener("change", () => {
+      const next = { ...measured };
+      if (input.value === "") delete next[m.name]; else next[m.name] = input.valueAsNumber;
+      try { setMeasured(next); } catch (e) { fault.textContent = e.message; }
+    });
+    reset.type = "button"; reset.hidden = !(m.name in measured); reset.setAttribute("aria-label", `Reset ${m.name}`);
+    reset.addEventListener("click", () => { const next = { ...measured }; delete next[m.name]; try { setMeasured(next); } catch (e) { fault.textContent = e.message; } });
+    cell.append(input, fault); last.append(reset);
+    tr.append(node("th", m.name), node("td", mpa(m.modulus)), cell, last);
+    return tr;
+  }));
+  drawReach();
+}
+
+new ResizeObserver(drawReach).observe($("#reach"));
+
+// What the selected filament's gyroids reach with its softer neighbour: built in, and measured.
+function drawReach() {
+  const name = $("#barName").value, k = FILAMENTS.findIndex((m) => m.name === name), soft = k ? FILAMENTS[k - 1].name : "air", W = Math.min(640, $("#reach").clientWidth || 640), H = 280, L = 66, B = 40;
+  const line = (values) => {
+    const m = measuredMaterials(values), [c] = buildCurves(rescale(catalogue.rows, contrast.rows, values), [m[soft], m[name]], 16);
+    const share = new Map(catalogue.rows.filter((r) => r.family === "gyroid" && r.stiff === name && r.soft === soft).map((r) => [r.param, r.fraction]));
+    return c.levels.map((v, n) => [v === 0 ? 0 : share.get(v) ?? 1, c.moduli[n]]).filter(([f]) => soft !== "air" || f > 0);
+  };
+  const lines = [line({}), ...(name in measured || soft in measured ? [line(measured)] : [])], all = lines.flat().map((p) => p[1]);
+  const lo = Math.log10(Math.min(...all) * 0.8), hi = Math.log10(Math.max(...all) * 1.25), x = (f) => L + f * (W - L - 16), y = (e) => H - B - ((Math.log10(e) - lo) / (hi - lo)) * (H - B - 16);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), add = (tag, a, text) => { const e = document.createElementNS(svg.namespaceURI, tag); for (const [n, v] of Object.entries(a)) e.setAttribute(n, v); if (text) e.textContent = text; svg.append(e); };
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Stiffness of ${name} gyroids in ${soft} against the share of ${name}${lines[1] ? ", built in and with your measurement" : ""}.`);
+  const span = hi - lo, ticks = [0.05, 0.35, 0.65, 0.95].map((u) => { const v = 10 ** (lo + u * span), p = 10 ** Math.floor(Math.log10(v)); return Math.round((v / p) * 2) / 2 * p; });
+  for (const e of new Set(ticks)) { add("line", { x1: L, x2: W - 16, y1: y(e), y2: y(e), class: "grid" }); add("text", { x: 0, y: y(e) + 4 }, `${+e.toPrecision(2)} MPa`); }
+  for (const f of [0, 0.25, 0.5, 0.75, 1]) add("text", { x: x(f), y: H - 20, "text-anchor": f === 1 ? "end" : "middle" }, `${100 * f}%`);
+  add("text", { x: x(0.5), y: H - 3, "text-anchor": "middle" }, `share of ${name} in ${soft}`);
+  lines.forEach((pts, n) => add("polyline", { points: pts.map(([f, e]) => `${x(f).toFixed(1)},${y(e).toFixed(1)}`).join(" "), class: n ? "mine" : "stock" }));
+  $("#reach").replaceChildren(svg);
+  $("#reachKey").replaceChildren(node("span", "built in", "stock"), ...(lines[1] ? [node("span", "your filament", "mine")] : []));
+}
+
+// ---------- projects ----------
+const slots = (attr) => [...document.querySelectorAll(`[data-${attr}]`)].map((s) => s.value);
+function project() {
+  const num = (id) => ($(id).value === "" ? 0 : $(id).valueAsNumber);
+  return {
+    app: "shore", version: 1, tab: $("#tab-insole").hidden ? "model" : "insole", measured,
+    insole: { peak: num("#peak"), length: num("#length"), tissue: num("#tissue"), contour: num("#contour"), tools: slots("tool") },
+    model: { name: model.name, own: model.own, sample: model.name === "Sample bar" ? "bar" : "handle", preset: $("#preset").value, spec: model.spec, tools: slots("mtool"), voids: $("#voids").checked },
+  };
+}
+function apply(p) {
+  setMeasured(p.measured);
+  for (const [id, v] of [["#peak", p.insole.peak], ["#length", p.insole.length], ["#tissue", p.insole.tissue], ["#contour", p.insole.contour]]) $(id).value = v;
+  $("#tissueOut").value = $("#tissue").value;
+  p.insole.tools.forEach((v, k) => { document.querySelector(`[data-tool="${k}"]`).value = v; });
+  p.model.tools.forEach((v, k) => { document.querySelector(`[data-mtool="${k}"]`).value = v; });
+  $("#voids").checked = p.model.voids;
+  const own = Boolean(p.model.stl);
+  if (own) useModel(p.model.name || "Your model", p.model.stl);
+  else useModel(p.model.sample === "bar" ? "Sample bar" : "Sample handle", p.model.sample === "bar" ? sampleBar() : sampleHandle());
+  model.own = own; $("#stlSample").hidden = !own; $("#stl").value = "";
+  setSpec(p.model.spec);
+  $("#preset").value = PRESETS[p.model.preset] ? p.model.preset : "custom";
+  if (p.model.own && !own) { $("#preset").value = "custom"; $("#modelInfo").textContent = `These zones were made for ${p.model.name}. A link doesn't carry the model, so load that file above.`; }
+}
+const say = (text, bad) => document.querySelectorAll(".project-note").forEach((p) => { p.className = `info project-note${bad ? " bad" : ""}`; p.textContent = text; });
+
+let startError = "";
+function openLink() {
+  let p = null;
+  try { p = fromLink(location.hash); if (!p && location.hash.startsWith("#open=")) throw new Error("This link is cut short. Ask for it again."); if (p) apply(p); }
+  catch (e) { startError = e.message; p = { tab: "model" }; }
+  if (!p) return false;
+  history.replaceState(null, "", `#${p.tab}`);
+  show();
+  say(startError || "Opened from a link. Press the build button to see the part.", Boolean(startError));
+  startError = "";
+  return true;
+}
+document.querySelectorAll("[data-project]").forEach((b) => b.addEventListener("click", async () => {
+  const what = b.dataset.project;
+  try {
+    await reading;
+    if (what === "open") { $("#projectFile").click(); return; }
+    checkSpec(model.spec);
+    if (what === "save") {
+      const base = model.name.replace(/\.(stl|obj|3mf)$/i, "").replace(/\s+/g, "-").toLowerCase();
+      save(toFile(project(), model.own ? model.stl : null), `${base}.shore.json`);
+      say(`Saved ${base}.shore.json with your zones, filaments and measurements${model.own ? ", and the model" : ""}.${map ? " The pressure map isn't in it." : ""}`);
+    } else {
+      const link = toLink(location.href.split("#")[0], project()), text = `SHORE stiffness settings: ${$("#tab-insole").hidden ? model.name : "offloading insole"}`;
+      $("#shareLink").value = link;
+      $("#shareNote").textContent = [model.own && "It doesn't carry your model file, so send that too, or save the project instead.", map && "It doesn't carry your pressure map."].filter(Boolean).join(" ");
+      $("#shareWhatsApp").href = `https://wa.me/?text=${encodeURIComponent(`${text}\n${link}`)}`;
+      $("#shareTelegram").href = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+      $("#shareMore").hidden = !navigator.share; $("#shareMore").onclick = () => navigator.share({ title: "SHORE", text, url: link }).catch(() => {});
+      $("#shareCopy").textContent = "Copy link";
+      $("#share").showModal();
+    }
+  } catch (e) { say(e.message, true); }
+}));
+$("#shareCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#shareLink").value); $("#shareCopy").textContent = "Copied"; }
+  catch { $("#shareLink").select(); $("#shareCopy").textContent = "Press Ctrl+C or Cmd+C"; }
+});
+$("#share").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$("#projectFile").addEventListener("click", (e) => { e.target.value = ""; });
+$("#projectFile").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  reading = file.text().then((t) => { const p = fromText(t); apply(p); location.hash = `#${p.tab}`; say(`Opened ${file.name}. Press the build button to see the part.`); }).catch((err) => say(`${file.name}: ${err.message}`, true));
+});
+
 setPreset();
+setBar();
+drawMeasured();
 show();
 let autoBuilt = false;
 function autoBuild() { if (!autoBuilt && !$("#tab-insole").hidden) { autoBuilt = true; $("#goInsole").click(); } }

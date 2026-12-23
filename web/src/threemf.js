@@ -1,4 +1,5 @@
-// Minimal 3MF writer with per-part toolheads for Snapmaker Orca, mirroring shore/export3mf.py.
+// What a build can leave as: a 3MF with per-part toolheads for Snapmaker Orca (mirroring shore/export3mf.py),
+// one STL per filament for other slicers, and the voxel field for ParaView.
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -26,7 +27,7 @@ async function deflateChunks(gen) {
   let crc = 0xffffffff, size = 0;
   const pump = (async () => {
     for (const s of gen()) {
-      const b = enc.encode(s);
+      const b = typeof s === "string" ? enc.encode(s) : s;
       for (let i = 0; i < b.length; i++) crc = CRC_TABLE[(crc ^ b[i]) & 0xff] ^ (crc >>> 8);
       size += b.length;
       await writer.write(b);
@@ -74,6 +75,11 @@ export async function build3MFStream(parts, name = "shore") {
   const settings = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n <object id="${top}">\n  <metadata key="name" value="${name}"/>\n  <metadata key="extruder" value="${parts[0].extruder}"/>\n  <metadata key="sparse_infill_density" value="100%"/>\n${cfg}\n </object>\n</config>\n`;
   const files = [["[Content_Types].xml", function* () { yield CONTENT_TYPES; }], ["_rels/.rels", function* () { yield RELS; }],
     ["3D/3dmodel.model", model], ["Metadata/model_settings.config", function* () { yield settings; }]];
+  return zipStream(files, "model/3mf");
+}
+
+// files: [name, generator of strings or byte arrays]
+async function zipStream(files, type) {
   const enc = new TextEncoder(), out = [], central = [];
   let offset = 0;
   for (const [fname, gen] of files) {
@@ -93,5 +99,32 @@ export async function build3MFStream(parts, name = "shore") {
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
   end.setUint32(12, cenSize, true); end.setUint32(16, offset, true);
-  return new Blob([...out, ...central, new Uint8Array(end.buffer)], { type: "model/3mf" });
+  return new Blob([...out, ...central, new Uint8Array(end.buffer)], { type });
+}
+
+// One binary STL per filament, all in the same coordinates, so that a slicer loads them as parts of one object.
+export function buildSTLs(parts) {
+  function* stl({ verts, faces }) {
+    const head = new Uint8Array(84);
+    new DataView(head.buffer).setUint32(80, faces.length / 3, true);
+    yield head;
+    for (let from = 0; from < faces.length; from += 60000) {
+      const end = Math.min(from + 60000, faces.length), block = new DataView(new ArrayBuffer(((end - from) / 3) * 50));
+      for (let i = from; i < end; i++) for (let a = 0; a < 3; a++) block.setFloat32(Math.floor((i - from) / 3) * 50 + 12 + ((i - from) % 3) * 12 + a * 4, verts[3 * faces[i] + a], true);
+      yield new Uint8Array(block.buffer);
+    }
+  }
+  return zipStream(parts.map((p) => [`T${p.extruder - 1}-${p.material.replace(/\s+/g, "-")}.stl`, () => stl(p)]), "application/zip");
+}
+
+// Legacy VTK image: per voxel, the stiffness asked for and the toolhead (-1 air, -2 outside). ParaView opens it.
+export function buildVTK({ nx, ny, nz }, pitch, origin, target, toolhead) {
+  const n = nx * ny * nz, stiffness = new DataView(new ArrayBuffer(4 * n)), head = new DataView(new ArrayBuffer(2 * n));
+  let at = 0;
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, at++) {
+    const v = (i * ny + j) * nz + k;
+    stiffness.setFloat32(4 * at, target[v]); head.setInt16(2 * at, toolhead[v]);
+  }
+  return new Blob([`# vtk DataFile Version 3.0\nSHORE stiffness field\nBINARY\nDATASET STRUCTURED_POINTS\nDIMENSIONS ${nx + 1} ${ny + 1} ${nz + 1}\nORIGIN ${origin.join(" ")}\nSPACING ${pitch} ${pitch} ${pitch}\nCELL_DATA ${n}\nSCALARS target_MPa float 1\nLOOKUP_TABLE default\n`,
+    stiffness, "\nSCALARS toolhead short 1\nLOOKUP_TABLE default\n", head, "\n"], { type: "application/octet-stream" });
 }

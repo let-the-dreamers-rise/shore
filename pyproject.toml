@@ -1,6 +1,6 @@
 [project]
 name = "shore"
-version = "0.2.0"
+version = "0.3.0"
 description = "Stiffness compiler for multi-material printing on the Snapmaker U1"
 readme = "README.md"
 license = { text = "MIT" }
@@ -21,7 +21,7 @@ build-backend = "setuptools.build_meta"
 packages = ["shore"]
 
 [tool.setuptools.package-data]
-shore = ["catalogue.json"]
+shore = ["catalogue.json", "contrast.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

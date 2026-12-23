@@ -68,3 +68,14 @@ def write_3mf(path: str, parts: list[tuple[str, int, np.ndarray, np.ndarray]], n
         z.writestr("_rels/.rels", RELS)
         z.writestr("3D/3dmodel.model", model)
         z.writestr("Metadata/model_settings.config", settings)
+
+
+def write_vtk(path: str, target: np.ndarray, toolhead: np.ndarray, pitch: float, origin: np.ndarray) -> None:
+    """Legacy VTK image: per voxel, the stiffness asked for (MPa) and the toolhead (-1 air, -2 outside)."""
+    n = [s + 1 for s in target.shape]
+    head = ("# vtk DataFile Version 3.0\nSHORE stiffness field\nBINARY\nDATASET STRUCTURED_POINTS\n"
+            f"DIMENSIONS {n[0]} {n[1]} {n[2]}\nORIGIN {origin[0]} {origin[1]} {origin[2]}\nSPACING {pitch} {pitch} {pitch}\n"
+            f"CELL_DATA {target.size}\nSCALARS target_MPa float 1\nLOOKUP_TABLE default\n")
+    with open(path, "wb") as f:
+        f.write(head.encode() + target.ravel(order="F").astype(">f4").tobytes())
+        f.write(b"\nSCALARS toolhead short 1\nLOOKUP_TABLE default\n" + toolhead.ravel(order="F").astype(">i2").tobytes() + b"\n")

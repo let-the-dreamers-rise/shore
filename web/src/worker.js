@@ -1,6 +1,7 @@
 // Runs SHORE builds off the main thread. Messages: {kind: "insole" | "model", ...} -> progress, result.
 import * as core from "./core.js";
-import { build3MFStream } from "./threemf.js";
+import { measuredMaterials, rescale } from "./calibrate.js";
+import { build3MFStream, buildSTLs, buildVTK } from "./threemf.js";
 
 const say = (msg, frac) => postMessage({ type: "progress", msg, frac });
 
@@ -36,7 +37,12 @@ function previewSurfaces(labels, grid, ladder, step) {
   return ladder.map((m, k) => (m.modulus === 0 ? null : { material: m.name, ...core.voxelSurface(small, g2, k, [0, 0, 0], core.VOXEL_MM * step) })).filter(Boolean);
 }
 
-async function exportParts(labels, grid, ladder, toolOf, origin) {
+async function exportParts(labels, grid, ladder, toolOf, origin, format, target) {
+  if (format === "vtk") {
+    say("Writing the stiffness field", 0.8);
+    const heads = [-2, ...ladder.map((m) => (m.modulus ? toolOf[m.name] : -1))];
+    return { blob: buildVTK(grid, core.VOXEL_MM, origin, target, Int16Array.from(labels, (v) => heads[v + 1])) };
+  }
   const parts = [];
   ladder.forEach((m, k) => {
     if (m.modulus === 0) return;
@@ -46,8 +52,8 @@ async function exportParts(labels, grid, ladder, toolOf, origin) {
     parts.push({ material: m.name, grams: (voxels * core.VOXEL_MM ** 3 * m.density) / 1000, extruder: toolOf[m.name] + 1, ...core.voxelSurface(labels, grid, k, origin) });
   });
   if (!parts.length) throw new Error("Nothing left to print: every zone is softer than your softest filament's thinnest lattice.");
-  say("Writing the 3MF", 0.9);
-  return { blob: await build3MFStream(parts), parts: parts.map((p) => ({ material: p.material, toolhead: `T${p.extruder - 1}`, grams: p.grams, triangles: p.faces.length / 3 })) };
+  say(format === "stl" ? "Writing the STL files" : "Writing the 3MF", 0.9);
+  return { blob: await (format === "stl" ? buildSTLs(parts) : build3MFStream(parts)), parts: parts.map((p) => ({ material: p.material, toolhead: `T${p.extruder - 1}`, grams: p.grams, triangles: p.faces.length / 3 })) };
 }
 
 async function insole(job) {
@@ -57,8 +63,9 @@ async function insole(job) {
   const { inside, h } = core.outline(nx, ny, length, width);
   const p0 = job.image ? resampleImage(job.image, inside, nx, ny, job.peak) : core.samplePressure(inside, nx, ny, h, length, width);
   say("Reading the pressure map", 0.05);
-  const ladder = [core.MATERIALS.air, ...job.materials.map((k) => core.MATERIALS[k])].sort((a, b) => a.modulus - b.modulus);
-  const period = 24, curves = core.buildCurves(job.catalogue.rows, ladder, period);
+  const materials = measuredMaterials(job.measured), rows = rescale(job.catalogue.rows, job.contrast.rows, job.measured);
+  const ladder = [materials.air, ...job.materials.map((k) => materials[k])].sort((a, b) => a.modulus - b.modulus);
+  const period = 24, curves = core.buildCurves(rows, ladder, period);
   const eLo = curves[0].moduli[1], eHi = ladder[ladder.length - 1].modulus;
   const gap = core.contactGap(p0, inside, foot);
   const contour = gap.map((v) => Math.min(Math.max(v, 0), job.maxContour));
@@ -90,7 +97,8 @@ async function insole(job) {
   const labels = core.assign(grid, solid, (i, j) => eF[i * vy + j], ladder, curves, period);
   for (let ij = 0; ij < vx * vy; ij++) if (insideF[ij]) { const n = ij * nz + topK[ij]; if (labels[n] === 0) labels[n] = 1; }
   const preview = previewSurfaces(labels, grid, ladder, 2);
-  const exp = await exportParts(labels, grid, ladder, job.toolOf, [0, 0, 0]);
+  const wanted = job.format === "vtk" ? Float32Array.from(labels, (v, n) => (v < 0 ? 0 : eF[Math.floor(n / nz)])) : null;
+  const exp = await exportParts(labels, grid, ladder, job.toolOf, [0, 0, 0], job.format, wanted);
   return {
     nx, ny, inside, p0, pFlat, pShape, pShore: pressure, eMap, preview, ...exp,
     stats: { peakFlat: Math.max(...pFlat), peakShape, peakShore: Math.max(...pressure), softest: eLo, stiffest: eHi },
@@ -108,28 +116,31 @@ function skin(labels, solid, { nx, ny, nz }) {
 }
 
 async function model(job) {
-  say("Reading the STL", 0.05);
+  say("Reading the model", 0.05);
   core.checkSpec(job.spec);
   const tris = core.readSTL(job.stl);
   core.checkSize(core.bounds(tris));
   say("Voxelizing at 0.4 mm", 0.15);
   const { grid, solid, origin, extent } = core.voxelize(tris);
-  const ladder = [...(job.voids ? [core.MATERIALS.air] : []), ...job.materials.map((k) => core.MATERIALS[k])].sort((a, b) => a.modulus - b.modulus);
+  const materials = measuredMaterials(job.measured), rows = rescale(job.catalogue.rows, job.contrast.rows, job.measured);
+  const ladder = [...(job.voids ? [materials.air] : []), ...job.materials.map((k) => materials[k])].sort((a, b) => a.modulus - b.modulus);
   if (ladder.length < 2) throw new Error("Load a second filament, or allow the open lattice, so there are two stiffnesses to mix.");
-  const curves = core.buildCurves(job.catalogue.rows, ladder, job.period);
+  const curves = core.buildCurves(rows, ladder, job.period);
   const P = core.VOXEL_MM;
   say("Placing materials in graded gyroids", 0.45);
   const reach = [job.voids ? curves[0].moduli[1] : ladder[0].modulus, ladder[ladder.length - 1].modulus];
+  const wanted = job.format === "vtk" ? new Float32Array(solid.length) : null;
   let softer = 0, stiffer = 0, total = 0;
   const labels = core.assign(grid, solid, (i, j, k) => {
     const e = core.evaluateField(job.spec, origin[0] + (i + 0.5) * P, origin[1] + (j + 0.5) * P, origin[2] + (k + 0.5) * P, extent);
+    if (wanted) wanted[(i * grid.ny + j) * grid.nz + k] = e;
     total++; softer += e < reach[0] * 0.99; stiffer += e > reach[1] * 1.01;
     return e;
   }, ladder, curves, job.period);
   if (job.voids) skin(labels, solid, grid);
   const step = Math.max(1, Math.round(Math.cbrt(solid.reduce((s, v) => s + v, 0) / 4e5)));
   const preview = previewSurfaces(labels, grid, ladder, step);
-  const exp = await exportParts(labels, grid, ladder, job.toolOf, origin);
+  const exp = await exportParts(labels, grid, ladder, job.toolOf, origin, job.format, wanted);
   return { preview, reach, softer: softer / total, stiffer: stiffer / total, ...exp };
 }
 
