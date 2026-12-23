@@ -1,0 +1,10 @@
+web/node_modules/
+__pycache__/
+*.3mf
+*.npy
+.pytest_cache/
+web/dist/
+web/public/
+*.egg-info/
+.venv/
+.vercel/
