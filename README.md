@@ -17,11 +17,13 @@ The U1 swaps toolheads instead of purging one nozzle, so a part can change mater
 1. **Catalogue.** For every pair of materials (air < TPU 85A < TPU 95A < PETG < PLA), periodic voxel finite-element homogenization computes the full 6×6 stiffness of a gyroid cell at 15 sheet levels: 8-node hexahedra, six unit strains, periodic boundaries. `shore/catalogue.json` holds all 182 results: 150 gyroids, and 32 plate, pillar and random-dither cells for comparison.
 2. **Curves.** Each material pair gives a monotone curve from sheet level to modulus along the build axis. SHORE never makes a sheet thinner than two line widths (0.8 mm): levels below that snap to zero or to the thinnest printable sheet.
 3. **Assignment.** Every voxel (0.4 mm) of the part gets a target modulus from the zones. SHORE picks the pair of materials that brackets it and the sheet level that hits it, and the gyroid field decides which voxel gets which material.
-4. **Skin.** When air is allowed, boundary voxels take the softest printed material, so the lattice never opens onto the surface.
+4. **Skin.** In Any model and the command line, when air is allowed, boundary voxels take the softest printed material, so the lattice stays closed. The insole is closed on top and open underneath and at the sides.
 5. **Export.** One mesh per material, one object made of parts, each part on its extruder and set to 100% infill (the lattice is in the geometry), placed on the middle of the U1's bed.
 6. **Your moduli.** At one sheet level, a cell's stiffness divided by its softer material's depends only on the ratio of the two moduli. `shore/contrast.json` holds that curve for each material pair at five ratios, so a measured filament needs no new simulation.
 
 Why gyroids: at one third PLA in TPU 95A, the stiffness along z is about 400 MPa as horizontal plates, 710 MPa as a random dither and 1,190 MPa as vertical pillars. The mix alone does not set the stiffness; the arrangement does. Gyroid sheets interlace the two materials, which helps at the interfaces where multi-material prints usually fail, and their stiffness rises smoothly with a single number.
+
+A target between the stiffest TPU and the thinnest printable PLA sheet (about 44 to 530 MPa with PLA in TPU 95A, 44 to 340 MPa with PETG) snaps to the nearer end, because thinner sheets don't print.
 
 ## Use it
 

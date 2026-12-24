@@ -77,6 +77,7 @@ function draw(el, parts, cutAt) {
     const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(-1, -2, 2.5); scene.add(key);
     const rim = new THREE.DirectionalLight(0xff9a50, 0.8); rim.position.set(2, 1, 0.5); scene.add(rim);
     const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+    renderer.domElement.style.touchAction = "pan-y";      // an upward swipe scrolls the page, a sideways one turns the part
     const group = new THREE.Group(); scene.add(group);
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const legend = document.createElement("div"); legend.className = "legend"; el.appendChild(legend);
@@ -206,7 +207,7 @@ async function readMap(e) {
   const file = e.target.files[0], info = $("#mapInfo");
   if (!file) return;
   try { map = await imageData(file); info.className = "info"; info.textContent = `${file.name}, ${map.w} × ${map.h} pixels. Press Build the insole.`; }
-  catch (err) { map = null; e.target.value = ""; info.className = "info bad"; info.textContent = `${err.message} The sample map stays in use.`; }
+  catch (err) { e.target.value = ""; info.className = "info bad"; info.textContent = `${err.message} The ${map ? "earlier" : "sample"} map stays in use.`; }
   $("#mapSample").hidden = !map;
 }
 $("#mapSample").addEventListener("click", () => { map = null; $("#pmap").value = ""; $("#mapInfo").textContent = ""; $("#mapSample").hidden = true; });
@@ -231,7 +232,7 @@ $("#goInsole").addEventListener("click", async () => {
     $("#kShore").textContent = fmt(res.stats.peakShore); $("#kStiff").textContent = `${res.stats.softest.toFixed(1)}–${Math.round(res.stats.stiffest)} MPa`;
     view($("#viewInsole"), res.preview, 0.45);
     const cut = 100 * (1 - res.stats.peakShore / res.stats.peakFlat);
-    showResult(out, [stat(`${cut.toFixed(0)}%`, "lower peak pressure than the flat insole (simulated)"), ...partStats(res.parts)], res.blob, "shore-insole.3mf", (format) => run({ ...job, format }, $("#progInsole"), $("#goInsole")));
+    showResult(out, [stat(`${Math.abs(cut).toFixed(0)}%`, cut >= 0 ? "lower peak pressure than the flat insole (simulated)" : "higher peak pressure than the flat insole: these filaments are too stiff (simulated)"), ...partStats(res.parts)], res.blob, "shore-insole.3mf", (format) => run({ ...job, format }, $("#progInsole"), $("#goInsole")));
   } catch (e) {
     showError(out, $("#viewInsole"), e);
     for (const id of ["Flat", "Shape", "Shore", "Stiff"]) { const f = $(`#m${id}`).parentElement; f.classList.remove("ready"); f.querySelector(".wait").textContent = "No result"; $(`#k${id}`).textContent = "–"; $(`#m${id}`).width = 0; }
@@ -260,6 +261,7 @@ const model = { name: "", stl: null, box: null, own: false, spec: { base: 8, zon
 function useModel(name, stl) {
   const box = bounds(readSTL(stl));
   checkSize(box);
+  if ($("#outModel .dl")) showError($("#outModel"), $("#viewModel"), new Error("The model changed. Compile again."));
   Object.assign(model, { name, stl, box });
   const size = box.max.map((v, k) => v - box.min[k]), info = $("#modelInfo");
   info.className = "info";
@@ -345,9 +347,8 @@ async function loadModel(e) {
     model.own = true;
     setPreset();                        // zones of the visitor's own stay as they are
   } catch (err) {
-    model.own = false; e.target.value = "";
-    if ($("#preset").value === "custom") useModel("Sample handle", sampleHandle()); else setPreset();
-    $("#modelInfo").className = "info bad"; $("#modelInfo").textContent = `${file.name}: ${err.message} The sample shape stays loaded.`;
+    e.target.value = "";
+    $("#modelInfo").className = "info bad"; $("#modelInfo").textContent = `${file.name}: ${err.message} ${model.name} stays loaded.`;
   }
   $("#stlSample").hidden = !model.own;
 }
@@ -441,10 +442,10 @@ let measured = {};                      // filament name -> modulus in MPa
 try { const kept = JSON.parse(localStorage.getItem(STORE) ?? "{}"); measuredMaterials(kept); measured = kept; } catch { /* no storage, or an old entry: use the built-in values */ }
 const mpa = (v) => `${v < 100 ? v.toFixed(1) : Math.round(v).toLocaleString("en")} MPa`;
 
-function setMeasured(next) {
+function setMeasured(next, keep = true) {
   measuredMaterials(next);              // throws before anything changes
   measured = next;
-  try { localStorage.setItem(STORE, JSON.stringify(measured)); } catch { /* private window: the values last until it closes */ }
+  if (keep) try { localStorage.setItem(STORE, JSON.stringify(measured)); } catch { /* private window: the values last until it closes */ }
   drawMeasured();
 }
 function drawMeasured() {
@@ -547,7 +548,7 @@ function project() {
   };
 }
 function apply(p) {
-  setMeasured(p.measured);
+  setMeasured(p.measured, false);       // the visitor's own stored measurements stay
   for (const [id, v] of [["#peak", p.insole.peak], ["#length", p.insole.length], ["#tissue", p.insole.tissue], ["#contour", p.insole.contour]]) $(id).value = v;
   $("#tissueOut").value = $("#tissue").value;
   p.insole.tools.forEach((v, k) => { document.querySelector(`[data-tool="${k}"]`).value = v; });
@@ -573,6 +574,7 @@ function openLink() {
   show();
   say(startError || "Opened from a link. Press the build button to see the part.", Boolean(startError));
   startError = "";
+  [...document.querySelectorAll(".project-note")].find((e) => e.offsetParent)?.scrollIntoView({ block: "center" });
   return true;
 }
 document.querySelectorAll("[data-project]").forEach((b) => b.addEventListener("click", async () => {
@@ -580,6 +582,7 @@ document.querySelectorAll("[data-project]").forEach((b) => b.addEventListener("c
   try {
     await reading;
     if (what === "open") { $("#projectFile").click(); return; }
+    if (!$("#tab-model").hidden) checkSpec(JSON.parse($("#spec").value));
     checkSpec(model.spec);
     if (what === "save") {
       const base = model.name.replace(/\.(stl|obj|3mf)$/i, "").replace(/\s+/g, "-").toLowerCase();

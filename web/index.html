@@ -26,7 +26,7 @@
 <section class="hero">
   <p class="eyebrow">For the Snapmaker U1 · four toolheads · graded stiffness</p>
   <h1>Paint <em>stiffness</em>,<br />not colour.</h1>
-  <p class="lede">Full Spectrum mixes four filaments into a hundred colours. SHORE mixes them into a continuous range of stiffness, from a 1 MPa TPU lattice to solid PLA at 3,500 MPa, and writes a 3MF for Snapmaker Orca with every material already on its toolhead.</p>
+  <p class="lede">Full Spectrum mixes four filaments into a hundred colours. SHORE mixes them into stiffness, from a TPU lattice near 1 MPa to solid PLA at 3,500 MPa, and writes a 3MF for Snapmaker Orca with every material already on its toolhead.</p>
   <div class="spectrum" aria-hidden="true"><span>1 MPa</span><i></i><span>3,500 MPa</span></div>
   <ul class="uses" aria-label="What SHORE compiles">
     <li><b>Any STL, 3MF or OBJ</b> + stiffness zones</li><li>Offloading insoles</li><li>Tool grips</li><li>Soft robot fingers</li><li>Bumpers and cases</li><li>Graded test bars</li>
@@ -152,7 +152,7 @@
   <h2>Same mix, different stiffness</h2>
   <p>A rigid and a flexible filament can be combined in countless arrangements. We computed the effective stiffness of each arrangement with periodic voxel finite-element homogenisation: six unit strains on a 12³ cell, the full 6×6 stiffness, then the modulus along the build axis.</p>
   <canvas id="chart" role="img" aria-label="Stiffness along z against PLA share in TPU 95A for pillars, gyroids, random dither and plates. At one third PLA, plates are about 400 MPa, random dither 710 MPa and pillars 1,190 MPa."></canvas>
-  <p>At one third PLA in TPU 95A, the stiffness along z is about 400 MPa as horizontal plates, 710 MPa as a random dither and 1,190 MPa as vertical pillars: three times apart at the same mix. The ratio of materials does not set the stiffness; the arrangement does. Random dithering sits on the percolation knee of a 3D lattice (near 31% occupancy), which is why voxel-dithered parts behave unpredictably.</p>
+  <p>At one third PLA in TPU 95A, the stiffness along z is about 400 MPa as horizontal plates, 710 MPa as a random dither and 1,190 MPa as vertical pillars: three times apart at the same mix. The ratio of materials does not set the stiffness; the arrangement does.</p>
   <p>SHORE uses gyroid sheets: they interlace the two materials, which strengthens the interface where multi-material prints usually fail, and their stiffness changes smoothly and monotonically with one number, the sheet level. Sheets thinner than two line widths (0.8 mm) are never produced.</p>
   <h3>Grounding</h3>
   <ul>

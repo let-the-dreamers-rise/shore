@@ -62,6 +62,7 @@ async function insole(job) {
   const nx = Math.round(length / coarse), ny = Math.round(width / coarse);
   const { inside, h } = core.outline(nx, ny, length, width);
   const p0 = job.image ? resampleImage(job.image, inside, nx, ny, job.peak) : core.samplePressure(inside, nx, ny, h, length, width);
+  if (!job.image) for (let n = 0; n < p0.length; n++) p0[n] *= job.peak / 800;      // the sample map is drawn for 800 kPa
   say("Reading the pressure map", 0.05);
   const materials = measuredMaterials(job.measured), rows = rescale(job.catalogue.rows, job.contrast.rows, job.measured);
   const ladder = [materials.air, ...job.materials.map((k) => materials[k])].sort((a, b) => a.modulus - b.modulus);
