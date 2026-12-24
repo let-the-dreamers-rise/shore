@@ -2,6 +2,8 @@
 
 ![A tool grip compiled by SHORE, cut open: soft lattice outside, stiff core inside](figures/cover.jpg)
 
+**[Open the web app](https://shore-stiffness.vercel.app)**. It runs in your browser, and your files stay on your computer.
+
 **Paint stiffness, not colour.** SHORE turns a stiffness map into a multi-material part for the Snapmaker U1. You say where a part should be soft and where it should be stiff. SHORE fills it with graded gyroid sheets of the filaments loaded on the U1's four toolheads, and writes a 3MF for Snapmaker Orca with every part already on its toolhead.
 
 The U1 swaps toolheads instead of purging one nozzle, so a part can change material in every layer for the cost of time and a small prime tower. Full Spectrum uses that to mix colours. SHORE uses it to mix stiffness: from a 1 MPa open TPU lattice to solid PLA at 3,500 MPa.
