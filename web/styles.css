@@ -31,6 +31,9 @@ h3 { font: 600 19px/1.2 "Clash Display", sans-serif; margin: 28px 0 8px; }
 label { display: block; font-size: 13px; color: #cfccc4; margin: 14px 0 0; font-weight: 500; }
 .hint { color: var(--muted); font-weight: 400; display: block; font-size: 12px; }
 input, select, textarea { width: 100%; margin-top: 6px; background: #0c0c0f; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; font: inherit; font-size: 14px; transition: border-color .2s; }
+/* WebKit paints native menus white whatever the background, so draw them here. */
+select { -webkit-appearance: none; appearance: none; color-scheme: dark; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a7a4ad' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; }
+select, .zone select { padding-right: 28px; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
 textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 input[type=range] { padding: 0; accent-color: var(--accent); }
@@ -98,7 +101,7 @@ figure.ready .wait { display: none; }
 .zone button { border: 0; background: none; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; padding: 4px; }
 .zone button:hover { color: var(--ink); }
 .zone .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
-.zone label { margin-top: 8px; font-size: 12px; } .zone input, .zone select { padding: 7px 8px; font-size: 13px; margin-top: 3px; }
+.zone label { margin-top: 8px; font-size: 12px; } .zone input, .zone select { padding-block: 7px; padding-left: 8px; font-size: 13px; margin-top: 3px; }
 .add { display: flex; gap: 8px; margin-top: 10px; }
 .add button { flex: 1; border: 1px dashed #3a3942; background: none; color: #cfccc4; border-radius: 10px; padding: 9px 4px; font: 500 13px "Satoshi", sans-serif; cursor: pointer; }
 .add button:hover { border-color: var(--accent); color: var(--ink); }
