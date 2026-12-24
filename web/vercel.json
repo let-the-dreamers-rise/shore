@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run build && mkdir -p public && cp -r index.html styles.css ../figures/cover.jpg dist hero-grip.webp sample-grip.stl public/",
+  "buildCommand": "npm run build && mkdir -p public && cp -r index.html styles.css logo.svg ../figures/cover.jpg dist hero-grip.webp sample-grip.stl public/",
   "outputDirectory": "public",
   "framework": null
 }

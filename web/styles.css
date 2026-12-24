@@ -10,7 +10,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 "Sat
 a { color: inherit; }
 .top { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; padding: 18px clamp(16px, 4vw, 56px); backdrop-filter: blur(14px); background: color-mix(in srgb, var(--bg) 78%, transparent); border-bottom: 1px solid var(--line); }
 .brand { font: 600 20px/1 "Clash Display", sans-serif; letter-spacing: .14em; text-decoration: none; display: flex; gap: 10px; align-items: center; }
-.mark { width: 22px; height: 22px; border-radius: 6px; background: var(--loop); background-size: 200% 100%; animation: flow 6s linear infinite; }
+.mark { width: 26px; height: 26px; display: block; }
 nav { display: flex; gap: clamp(10px, 2.4vw, 28px); }
 nav a { text-decoration: none; color: var(--muted); font-weight: 500; padding: 6px 2px; border-bottom: 2px solid transparent; transition: color .25s, border-color .25s; }
 nav a:hover, nav a.on { color: var(--ink); border-color: var(--accent); }

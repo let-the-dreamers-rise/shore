@@ -1,4 +1,4 @@
-# SHORE
+# <img src="web/logo.svg" width="30" alt=""> SHORE
 
 ![A tool grip compiled by SHORE, cut open: soft lattice outside, stiff core inside](figures/cover.jpg)
 
