@@ -93,7 +93,7 @@ def read_3mf(path: str) -> tuple[np.ndarray, np.ndarray]:
             v = np.array([[float(e.get(a)) for a in "xyz"] for e in obj.iter("vertex")]).reshape(-1, 3)
             f = np.array([[int(e.get(a)) for a in ("v1", "v2", "v3")] for e in obj.iter("triangle")], dtype=int).reshape(-1, 3)
             if len(f):
-                if f.max() >= len(v):
+                if f.min() < 0 or f.max() >= len(v) or not np.isfinite(v).all():
                     raise ValueError("damaged 3MF")
                 out.append((v @ place[:3] + place[3], f[:, ::-1] if np.linalg.det(place[:3]) < 0 else f))
             for c in obj.iter("component"):
@@ -123,4 +123,9 @@ def read_mesh(path: str) -> tuple[np.ndarray, np.ndarray]:
             return read_3mf(path)
         except (zipfile.BadZipFile, zlib.error, ElementTree.ParseError, KeyError, StopIteration, TypeError):
             raise ValueError(f"{path} is damaged or isn't a 3MF file.") from None
-    return read_obj(path) if path.lower().endswith(".obj") else read_stl(path)
+        except ValueError as e:                          # a number that isn't one
+            raise e if str(e).startswith(path) else ValueError(f"{path} is damaged or isn't a 3MF file.") from None
+    try:
+        return read_obj(path) if path.lower().endswith(".obj") else read_stl(path)
+    except (ValueError, IndexError) as e:
+        raise e if str(e).startswith(path) else ValueError(f"{path} is damaged: some of its numbers can't be read.") from None

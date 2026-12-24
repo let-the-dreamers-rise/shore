@@ -5,6 +5,7 @@ import contrast from "../../shore/contrast.json";
 import { BAR, FILAMENTS, barHeight, bendModulus, checkModulus, measuredMaterials, rescale, suggestedMass } from "./calibrate.js";
 import { MATERIALS, bounds, buildCurves, checkSize, checkSpec, readSTL } from "./core.js";
 import { readModel, toSTL } from "./formats.js";
+import { isRainbow } from "./pressure.js";
 import { fromLink, fromText, toFile, toLink } from "./project.js";
 import { build3MFStream } from "./threemf.js";
 
@@ -17,7 +18,7 @@ function show() {
   if (openLink()) return;
   const asked = location.hash.slice(1), tab = document.getElementById(`tab-${asked}`) ? asked : "insole";
   document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+  document.querySelectorAll("nav a").forEach((a) => { const on = a.dataset.tab === tab; a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
   if (tab === "science") drawChart();
   if (tab === "filaments") drawFilaments();
 }
@@ -185,6 +186,11 @@ function showResult(out, stats, blob, name, again) {
   }), said);
   out.replaceChildren(...stats, row, more);
 }
+// The result on screen stays downloadable after an edit, but says that it is the earlier one.
+function outdated(tab) {
+  const out = $(`#out${tab}`);
+  if (out.querySelector(".dl") && !out.querySelector(".stale")) out.prepend(node("p", "You changed the settings after this build. Build again to use them.", "info wide stale"));
+}
 // A failed build takes the earlier result off the screen, so that nobody downloads or reads the wrong one.
 function showError(out, viewer, e) {
   out.replaceChildren(node("p", e.message, "error"));
@@ -206,11 +212,11 @@ $("#pmap").addEventListener("change", (e) => { reading = readMap(e); });
 async function readMap(e) {
   const file = e.target.files[0], info = $("#mapInfo");
   if (!file) return;
-  try { map = await imageData(file); info.className = "info"; info.textContent = `${file.name}, ${map.w} × ${map.h} pixels. Press Build the insole.`; }
+  try { map = await imageData(file); info.className = "info"; info.textContent = `${file.name}, ${map.w} × ${map.h} pixels, read ${isRainbow(map) ? "as a rainbow scale, from blue (low) to red (high)" : "by brightness: brighter is higher"}. Press Build the insole.`; outdated("Insole"); }
   catch (err) { e.target.value = ""; info.className = "info bad"; info.textContent = `${err.message} The ${map ? "earlier" : "sample"} map stays in use.`; }
   $("#mapSample").hidden = !map;
 }
-$("#mapSample").addEventListener("click", () => { map = null; $("#pmap").value = ""; $("#mapInfo").textContent = ""; $("#mapSample").hidden = true; });
+$("#mapSample").addEventListener("click", () => { map = null; $("#pmap").value = ""; $("#mapInfo").textContent = ""; $("#mapSample").hidden = true; outdated("Insole"); });
 
 $("#tissue").addEventListener("input", (e) => ($("#tissueOut").value = e.target.value));
 $("#goInsole").addEventListener("click", async () => {
@@ -314,10 +320,11 @@ function specError(check) {
 const drawZones = () => { $("#base").value = model.spec.base; $("#zones").replaceChildren(...model.spec.zones.map(zoneCard)); };
 function setSpec(spec) {
   model.spec = { zones: [], ...spec };
-  drawZones(); $("#spec").value = JSON.stringify(model.spec, null, 1);
+  outdated("Model"); drawZones(); $("#spec").value = JSON.stringify(model.spec, null, 1);
   specError(() => checkSpec(model.spec));
 }
 function edited(redraw) {
+  outdated("Model");
   $("#preset").value = "custom";
   $("#spec").value = JSON.stringify(model.spec, null, 1);
   if (redraw) drawZones();
@@ -326,19 +333,19 @@ function edited(redraw) {
 $("#preset").addEventListener("change", setPreset);
 $("#base").addEventListener("input", (e) => { model.spec.base = e.target.valueAsNumber; edited(false); });
 $("#spec").addEventListener("input", () => {
-  $("#preset").value = "custom";
+  $("#preset").value = "custom"; outdated("Model");
   specError(() => { const spec = checkSpec(JSON.parse($("#spec").value)); model.spec = { zones: [], ...spec }; drawZones(); });
 });
 document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => {
   const { at, thin } = frameOf(model.box), type = b.dataset.add;
-  model.spec.zones.push(type === "gradient" ? { type, axis: "x", from: 5, to: 2000 }
-    : type === "sphere" ? { type, center: at(0.5, 0.5, 0.5), radius: r1(thin / 3), E: 5, blend: r1(thin / 6) }
-      : { type, min: at(0.25, 0.25, 0.25), max: at(0.75, 0.75, 0.75), E: 2000, blend: r1(thin / 8) });
+  // A gradient covers the whole part, so it goes under the other zones.
+  if (type === "gradient") model.spec.zones.unshift({ type, axis: AXES[frameOf(model.box).a], from: 5, to: 2000 });
+  else model.spec.zones.push(type === "sphere" ? { type, center: at(0.5, 0.5, 0.5), radius: r1(thin / 3), E: 5, blend: r1(thin / 6) }
+    : { type, min: at(0.25, 0.25, 0.25), max: at(0.75, 0.75, 0.75), E: 2000, blend: r1(thin / 8) });
   edited(true);
 }));
-$("#stl").addEventListener("change", (e) => { reading = loadModel(e); });
-async function loadModel(e) {
-  const file = e.target.files[0];
+$("#stl").addEventListener("change", (e) => { reading = loadModel(e.target.files[0]); });
+async function loadModel(file) {
   if (!file) return;
   try {
     const { stl, note } = await readModel(file.name, await file.arrayBuffer());
@@ -347,11 +354,19 @@ async function loadModel(e) {
     model.own = true;
     setPreset();                        // zones of the visitor's own stay as they are
   } catch (err) {
-    e.target.value = "";
+    $("#stl").value = "";
     $("#modelInfo").className = "info bad"; $("#modelInfo").textContent = `${file.name}: ${err.message} ${model.name} stays loaded.`;
   }
   $("#stlSample").hidden = !model.own;
 }
+async function sampleGrip() {
+  const res = await fetch("sample-grip.stl").catch(() => null);
+  if (!res?.ok) { $("#modelInfo").className = "info bad"; $("#modelInfo").textContent = `The sample grip didn't load. Check your connection and try again. ${model.name} stays loaded.`; return; }
+  $("#stl").value = "";
+  await loadModel(new File([await res.blob()], "sample-grip.stl"));
+}
+$("#stlGrip").addEventListener("click", () => { reading = sampleGrip(); });
+$("#heroGrip").addEventListener("click", async () => { $("#preset").value = "grip"; reading = sampleGrip(); await reading; $("#goModel").click(); });
 $("#stlSample").addEventListener("click", () => {
   model.own = false; $("#stlSample").hidden = true; $("#stl").value = "";
   if ($("#preset").value === "custom") useModel("Sample handle", sampleHandle()); else setPreset();
@@ -446,7 +461,7 @@ function setMeasured(next, keep = true) {
   measuredMaterials(next);              // throws before anything changes
   measured = next;
   if (keep) try { localStorage.setItem(STORE, JSON.stringify(measured)); } catch { /* private window: the values last until it closes */ }
-  drawMeasured();
+  outdated("Model"); outdated("Insole"); drawMeasured();
 }
 function drawMeasured() {
   const names = Object.keys(measured), text = names.length ? `Using your measured ${names.map((n) => `${n} (${mpa(measured[n])})`).join(", ")}.` : "";
@@ -560,7 +575,7 @@ function apply(p) {
   model.own = own; $("#stlSample").hidden = !own; $("#stl").value = "";
   setSpec(p.model.spec);
   $("#preset").value = PRESETS[p.model.preset] ? p.model.preset : "custom";
-  if (p.model.own && !own) { $("#preset").value = "custom"; $("#modelInfo").textContent = `These zones were made for ${p.model.name}. A link doesn't carry the model, so load that file above.`; }
+  if (p.model.own && !own) { $("#preset").value = "custom"; $("#modelInfo").textContent = `These zones were made for ${p.model.name}. That file isn't loaded, so choose it above.`; }
 }
 const say = (text, bad) => document.querySelectorAll(".project-note").forEach((p) => { p.className = `info project-note${bad ? " bad" : ""}`; p.textContent = text; });
 
@@ -612,9 +627,17 @@ $("#projectFile").addEventListener("change", (e) => {
   reading = file.text().then((t) => { const p = fromText(t); apply(p); location.hash = `#${p.tab}`; say(`Opened ${file.name}. Press the build button to see the part.`); }).catch((err) => say(`${file.name}: ${err.message}`, true));
 });
 
+for (const id of ["#peak", "#length", "#tissue", "#contour"]) $(id).addEventListener("input", () => outdated("Insole"));
+document.querySelectorAll("[data-tool]").forEach((s) => s.addEventListener("change", () => outdated("Insole")));
+for (const s of [...document.querySelectorAll("[data-mtool]"), $("#voids")]) s.addEventListener("change", () => outdated("Model"));
+
 setPreset();
 setBar();
 drawMeasured();
+// A reload keeps this tab's settings. A model or pressure map of the visitor's own has to be chosen again.
+const KEPT = "shore-tab";
+try { const kept = sessionStorage.getItem(KEPT); if (kept) apply(fromText(kept)); } catch { /* no storage, or settings that were half typed */ }
+addEventListener("pagehide", () => { try { sessionStorage.setItem(KEPT, JSON.stringify(project())); } catch { /* private window */ } });
 show();
 let autoBuilt = false;
 function autoBuild() { if (!autoBuilt && !$("#tab-insole").hidden) { autoBuilt = true; $("#goInsole").click(); } }

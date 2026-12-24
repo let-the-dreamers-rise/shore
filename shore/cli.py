@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 
 import numpy as np
 
@@ -62,8 +63,26 @@ def compile_mesh(model: str, spec: dict, ladder_names: list[str], out: str, cata
     if vtk:
         heads = np.array([-2] + [toolheads.index(m.name) if m.modulus else -1 for m in ladder])
         write_vtk(vtk, np.where(solid, target, 0), heads[labels + 1], VOXEL_MM, origin)
-    return {"voxels": int(solid.sum()), "parts": report,
+    reach = curves[0].moduli[1] if ladder[0].modulus == 0 else ladder[0].modulus, ladder[-1].modulus
+    wanted, notes = target[solid], []
+    for share, word, end, e in ((np.mean(wanted < 0.99 * reach[0]), "softer", "softest", reach[0]),
+                                (np.mean(wanted > 1.01 * reach[1]), "stiffer", "stiffest", reach[1])):
+        if share > 0:
+            notes.append(f"{max(share, 0.001):.1%} of the part should be {word} than these filaments reach, so it gets their {end}, {e:,.1f} MPa.")
+    return {"voxels": int(solid.sum()), "parts": report, "notes": notes,
             "target_MPa": [float(target[solid].min()), float(target[solid].max())]}
+
+
+def _catalogue(path: str) -> dict:
+    with open(path) as f:
+        try:
+            cat = json.load(f)
+        except json.JSONDecodeError:
+            cat = None
+    keys = {"family", "stiff", "soft", "param", "Ez"}
+    if not isinstance(cat, dict) or not isinstance(cat.get("rows"), list) or not all(isinstance(r, dict) and keys <= r.keys() for r in cat["rows"]):
+        raise ValueError(f"{path} isn't a SHORE catalogue.")
+    return cat
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -87,13 +106,14 @@ def main(argv: list[str] | None = None) -> None:
                 raise ValueError(f"--measured needs NAME=MPa, not {text!r}.") from None
         with open(a.spec) as f:
             spec = json.load(f)
-        with open(a.catalogue) as f:
-            cat = json.load(f)
+        cat = _catalogue(a.catalogue)
         report = compile_mesh(a.model, spec, [s.strip() for s in a.materials.split(",")], a.out, cat, a.period, measured, a.vtk)
     except json.JSONDecodeError as e:
         raise SystemExit(f"shore: {a.spec} isn't valid JSON: {e}") from None
     except (OSError, ValueError) as e:
         raise SystemExit(f"shore: {e}") from None
+    for note in report.pop("notes"):
+        print("note:", note, file=sys.stderr)
     print(json.dumps(report, indent=1))
 
 

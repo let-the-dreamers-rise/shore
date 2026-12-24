@@ -1,5 +1,7 @@
 # SHORE
 
+![A tool grip compiled by SHORE, cut open: soft lattice outside, stiff core inside](figures/cover.jpg)
+
 **Paint stiffness, not colour.** SHORE turns a stiffness map into a multi-material part for the Snapmaker U1. You say where a part should be soft and where it should be stiff. SHORE fills it with graded gyroid sheets of the filaments loaded on the U1's four toolheads, and writes a 3MF for Snapmaker Orca with every part already on its toolhead.
 
 The U1 swaps toolheads instead of purging one nozzle, so a part can change material in every layer for the cost of time and a small prime tower. Full Spectrum uses that to mix colours. SHORE uses it to mix stiffness: from a 1 MPa open TPU lattice to solid PLA at 3,500 MPa.
@@ -7,10 +9,12 @@ The U1 swaps toolheads instead of purging one nozzle, so a part can change mater
 ## What it does
 
 - **Any model.** Load an STL, an OBJ or a 3MF (from Orca, Bambu Studio, MakerWorld or CAD), place stiffness zones (gradients, spheres, boxes, in MPa) with the zone editor or as JSON, and SHORE compiles it. Presets fit themselves to your model's size: a tool handle with a soft skin and stiff core, a soft robot finger with a stiff back, a stiffness gradient, a bumper with soft ends.
-- **Offloading insole.** From a plantar pressure map to a total-contact insole whose stiffness is graded to even out pressure. On the built-in sample map, the simulated peak drops from 798 kPa (flat insole) to 411 kPa (shaped, one stiffness) and 389 kPa (shaped and graded). The Python package solves it on a finer 0.4 mm grid and gets 804, 417 and 395 kPa.
+- **Offloading insole.** From a plantar pressure map (a greyscale or rainbow picture from a pressure mat) to a total-contact insole whose stiffness is graded to even out pressure. On the built-in sample map, the simulated peak drops from 798 kPa (flat insole) to 411 kPa (shaped, one stiffness) and 389 kPa (shaped and graded). The Python package solves it on a finer 0.4 mm grid and gets 804, 417 and 395 kPa.
 - **Your filament, not a datasheet's.** Print one bar per filament, hang a weight on it, type how far it sags. SHORE turns the sag into a modulus and rescales the whole catalogue, so the part still comes out at the MPa you asked for. The rescaled values stay within 2% of a new simulation.
 - **Fits the tools you have.** Besides the 3MF for Snapmaker Orca, it saves one STL per filament for any other slicer, and the stiffness field as VTK for ParaView or an FE check. A project file keeps the model, zones, filaments and measurements. A share link carries the settings to WhatsApp, Telegram or a forum post.
 - **Runs in the browser.** The web app does everything on your device: voxelizing, material placement, meshing and the 3MF. Nothing is uploaded. The insole builds in about 9 seconds on a laptop.
+
+![The web app with the compiled grip](figures/app.jpg)
 
 ## How it works
 
@@ -20,6 +24,8 @@ The U1 swaps toolheads instead of purging one nozzle, so a part can change mater
 4. **Skin.** In Any model and the command line, when air is allowed, boundary voxels take the softest printed material, so the lattice stays closed. The insole is closed on top and open underneath and at the sides.
 5. **Export.** One mesh per material, one object made of parts, each part on its extruder and set to 100% infill (the lattice is in the geometry), placed on the middle of the U1's bed.
 6. **Your moduli.** At one sheet level, a cell's stiffness divided by its softer material's depends only on the ratio of the two moduli. `shore/contrast.json` holds that curve for each material pair at five ratios, so a measured filament needs no new simulation.
+
+![Stiffness of one third PLA in TPU 95A in three arrangements](figures/why.jpg)
 
 Why gyroids: at one third PLA in TPU 95A, the stiffness along z is about 400 MPa as horizontal plates, 710 MPa as a random dither and 1,190 MPa as vertical pillars. The mix alone does not set the stiffness; the arrangement does. Gyroid sheets interlace the two materials, which helps at the interfaces where multi-material prints usually fail, and their stiffness rises smoothly with a single number.
 
@@ -46,6 +52,12 @@ shore part.stl zones.json -m "TPU 85A,TPU 95A,PLA,air" -o part.3mf
 `part.stl` can also be an OBJ or a 3MF. Add `--measured "TPU 85A=17.2"` to build with your own filament's modulus in MPa, and `--vtk field.vtk` to save the stiffness field.
 
 Name the filaments in toolhead order, from T0. `air` allows open lattices and takes no toolhead.
+
+Try it on the sample grip in this repository, the one in the picture above:
+
+```bash
+shore web/sample-grip.stl examples/grip.json -m "TPU 85A,TPU 95A,PLA,air" -o grip.3mf
+```
 
 `zones.json` example, a soft skin around a stiff core:
 

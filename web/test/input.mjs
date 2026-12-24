@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as core from "../src/core.js";
+import { isRainbow, resampleImage } from "../src/pressure.js";
 
 const L = [40, 10, 10], v = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [n & 1 ? L[0] : 0, n & 2 ? L[1] : 0, n & 4 ? L[2] : 0]);
 const f = [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
@@ -51,6 +52,20 @@ assert.throws(broken((s) => { s.zones[2].type = "cone"; }), /gradient, sphere or
 assert.throws(broken((s) => { s.zones[2].min = [2, 0, 0]; }), /on x, "From" is above "To"/);
 assert.throws(broken((s) => { s.zones[2].blend = -1; }), /negative/);
 
+assert.throws(broken((s) => { s.zones[1].raduis = 4; }), /Zone 2 has an entry "raduis"/);
+
+// The same pressures drawn in grey, on a jet scale with a white background, and on viridis-like greens.
+const nx = 20, ny = 10, every = new Uint8Array(nx * ny).fill(1), truth = Float64Array.from(every, (_, n) => n / (nx * ny - 1));
+const jet = (t) => [1.5 - Math.abs(4 * t - 3), 1.5 - Math.abs(4 * t - 2), 1.5 - Math.abs(4 * t - 1)].map((c) => 255 * Math.min(1, Math.max(0, c)));
+const picture = (ramp) => { const data = new Uint8ClampedArray(4 * nx * ny); truth.forEach((t, n) => data.set([...ramp(t), 255], 4 * ((nx - 1 - Math.floor(n / ny)) * ny + (n % ny)))); return { w: ny, h: nx, data }; };
+const climbs = (p) => p.every((v, n) => !n || v >= p[n - 1] - 1e-9);
+const grey = resampleImage(picture((t) => [255 * t, 255 * t, 255 * t]), every, nx, ny, 800), rainbow = resampleImage(picture(jet), every, nx, ny, 800);
+assert.ok(climbs(grey) && climbs(rainbow) && Math.max(...rainbow) === 800 && rainbow[0] < 60);
+assert.ok(isRainbow(picture(jet)) && !isRainbow(picture((t) => [255 * t, 80 * t, 0])));
+const framed = picture((t) => (t < 0.3 ? [255, 255, 255] : jet(t)));
+assert.equal(resampleImage(framed, every, nx, ny, 800)[0], 20);                 // white paper is no pressure
+assert.throws(() => resampleImage(picture(() => [0, 0, 0]), every, nx, ny, 800), /empty/);
+
 const rows = JSON.parse(readFileSync(new URL("../../shore/catalogue.json", import.meta.url))).rows;
 const all = Object.values(core.MATERIALS);
 for (const a of all) for (const b of all) if (a.modulus < b.modulus) {
@@ -60,4 +75,4 @@ for (const a of all) for (const b of all) if (a.modulus < b.modulus) {
     assert.ok(level > 0 && level < 2, `${b.name} in ${a.name}`);
   }
 }
-console.log("ok  STL reading, size limits, zone checks, all 10 filament pairs");
+console.log("ok  STL reading, size limits, zone checks, pressure maps, all 10 filament pairs");

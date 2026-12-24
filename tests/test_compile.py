@@ -83,7 +83,8 @@ def test_a_wrong_zone_is_named(tmp_path):
     trimesh.creation.box((10, 10, 10)).export(stl)
     box = {"type": "box", "min": [0, 0, 0], "max": [1, 1, 1], "E": 5}
     for bad, message in ((None, "zones file"), ({"zones": []}, "base"), ({"base": 5, "zones": [box, {**box, "E": 0}]}, "Zone 2"),
-                         ({"base": 5, "zones": [{**box, "min": [2, 0, 0]}]}, "above"), ({"base": 5, "zones": [{"type": "cone"}]}, "gradient, sphere or box")):
+                         ({"base": 5, "zones": [{**box, "min": [2, 0, 0]}]}, "above"), ({"base": 5, "zones": [{"type": "cone"}]}, "gradient, sphere or box"),
+                         ({"base": 5, "zones": [{**box, "blnd": 2}]}, 'Zone 1 has an entry "blnd"')):
         spec.write_text(json.dumps(bad))
         with pytest.raises(SystemExit, match=message):
             main([str(stl), str(spec), "-o", str(tmp_path / "o.3mf")])
@@ -95,3 +96,24 @@ def test_overlapping_shells_stay_solid():
     both = trimesh.util.concatenate([a, b])
     solid, _ = voxelize(np.asarray(both.vertices), np.asarray(both.faces), 0.5)
     assert solid.all() and solid.shape == (28, 20, 20)
+
+
+def test_a_target_out_of_reach_is_said(tmp_path, capsys):
+    stl, spec = tmp_path / "s.stl", tmp_path / "s.json"
+    trimesh.creation.box((10, 10, 10)).export(stl)
+    for base, words in ((0.2, "softer than these filaments reach"), (9000, "stiffer than these filaments reach"), (200, "")):
+        spec.write_text(json.dumps({"base": base}))
+        main([str(stl), str(spec), "-m", "TPU 85A,PLA", "-o", str(tmp_path / "o.3mf")])
+        said = capsys.readouterr().err
+        assert words in said if words else said == ""
+
+
+def test_damaged_numbers_and_catalogues_get_a_message(tmp_path):
+    stl, spec, bad, cat = tmp_path / "s.stl", tmp_path / "s.json", tmp_path / "bad.obj", tmp_path / "cat.json"
+    trimesh.creation.box((10, 10, 10)).export(stl)
+    spec.write_text(json.dumps(SPEC))
+    bad.write_text("v 0 0 zero\nf 1 2 3\n")
+    cat.write_text("[]")
+    for args, message in (([str(bad), str(spec)], "numbers can't be read"), ([str(stl), str(spec), "--catalogue", str(cat)], "isn't a SHORE catalogue")):
+        with pytest.raises(SystemExit, match=message):
+            main([*args, "-o", str(tmp_path / "o.3mf")])

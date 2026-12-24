@@ -1,27 +1,10 @@
 // Runs SHORE builds off the main thread. Messages: {kind: "insole" | "model", ...} -> progress, result.
 import * as core from "./core.js";
 import { measuredMaterials, rescale } from "./calibrate.js";
+import { resampleImage } from "./pressure.js";
 import { build3MFStream, buildSTLs, buildVTK } from "./threemf.js";
 
 const say = (msg, frac) => postMessage({ type: "progress", msg, frac });
-
-function resampleImage(img, inside, nx, ny, peak) {
-  // img: {w, h, data: Uint8ClampedArray RGBA}, mapped with heel at the bottom row and toes at the top
-  // and its brightest point set to the peak
-  const p = new Float64Array(nx * ny);
-  let top = 0;
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-    if (!inside[i * ny + j]) continue;
-    const u = Math.min(img.w - 1, Math.floor(((j + 0.5) / ny) * img.w));
-    const v = Math.min(img.h - 1, Math.floor((1 - (i + 0.5) / nx) * img.h));
-    const o = (v * img.w + u) * 4;
-    const lum = (0.299 * img.data[o] + 0.587 * img.data[o + 1] + 0.114 * img.data[o + 2]) * img.data[o + 3];
-    p[i * ny + j] = lum; top = Math.max(top, lum);
-  }
-  if (!top) throw new Error("This pressure map is black under the whole insole. Use a map where brighter means more pressure.");
-  for (let n = 0; n < p.length; n++) if (inside[n]) p[n] = 20 + (p[n] / top) * (peak - 20);
-  return p;
-}
 
 function upsample(src, nx, ny, f) {
   const out = new Float64Array(nx * f * ny * f);

@@ -4,7 +4,7 @@ Spec: {"base": E, "zones": [...]} where each zone is one of
   {"type": "gradient", "axis": "x|y|z", "from": E0, "to": E1}            spans the part's extent on that axis
   {"type": "sphere", "center": [x, y, z], "radius": r, "E": E, "blend": b}
   {"type": "box", "min": [x, y, z], "max": [x, y, z], "E": E, "blend": b}
-Zones are applied in order; `blend` (mm) feathers the edge in log-modulus.
+Later zones win where they overlap, and a gradient covers the whole part, so put it first; `blend` (mm) feathers the edge in log-modulus.
 """
 from __future__ import annotations
 
@@ -22,8 +22,14 @@ def check(spec: dict) -> dict:
         if number(v, what) <= 0:
             raise ValueError(f"{what} must be above 0 MPa.")
 
+    def known(entry: dict, keys: tuple, what: str) -> None:
+        for key in entry:
+            if key not in keys:
+                raise ValueError(f'{what} has an entry "{key}" that SHORE doesn\'t know. It takes {", ".join(keys)}.')
+
     if not isinstance(spec, dict) or not isinstance(spec.get("zones", []), list):
         raise ValueError('The zones file must look like {"base": 8, "zones": []}.')
+    known(spec, ("base", "zones"), "The zones file")
     positive(spec.get("base"), '"base"')
     for n, zone in enumerate(spec.get("zones", []), 1):
         kind = zone.get("type") if isinstance(zone, dict) else None
@@ -32,9 +38,11 @@ def check(spec: dict) -> dict:
                 raise ValueError(f"Zone {n}: the axis must be x, y or z.")
             positive(zone.get("from"), f'Zone {n} "from"')
             positive(zone.get("to"), f'Zone {n} "to"')
+            known(zone, ("type", "axis", "from", "to"), f"Zone {n}")
             continue
         if kind not in ("sphere", "box"):
             raise ValueError(f"Zone {n}: the type must be gradient, sphere or box.")
+        known(zone, ("type", *(("center", "radius") if kind == "sphere" else ("min", "max")), "E", "blend"), f"Zone {n}")
         for key in ("center",) if kind == "sphere" else ("min", "max"):
             if not isinstance(zone.get(key), list) or len(zone[key]) != 3:
                 raise ValueError(f'Zone {n}: "{key}" needs three numbers.')

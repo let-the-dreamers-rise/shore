@@ -24,6 +24,7 @@
 </header>
 
 <section class="hero">
+  <div class="pitch">
   <p class="eyebrow">For the Snapmaker U1 · four toolheads · graded stiffness</p>
   <h1>Paint <em>stiffness</em>,<br />not colour.</h1>
   <p class="lede">Full Spectrum mixes four filaments into a hundred colours. SHORE mixes them into stiffness, from a TPU lattice near 1 MPa to solid PLA at 3,500 MPa, and writes a 3MF for Snapmaker Orca with every material already on its toolhead.</p>
@@ -31,6 +32,11 @@
   <ul class="uses" aria-label="What SHORE compiles">
     <li><b>Any STL, 3MF or OBJ</b> + stiffness zones</li><li>Offloading insoles</li><li>Tool grips</li><li>Soft robot fingers</li><li>Bumpers and cases</li><li>Graded test bars</li>
   </ul>
+  </div>
+  <figure class="cutaway">
+    <img src="hero-grip.webp" width="1400" height="687" alt="A tool grip cut open: a soft open lattice outside, a stiff solid core inside, and a mixed band between them" />
+    <figcaption>A tool grip SHORE compiled, cut open: 8 MPa outside, 3,000 MPa at the core. <a href="#model" id="heroGrip">Build this grip</a></figcaption>
+  </figure>
 </section>
 
 <main>
@@ -38,7 +44,7 @@
   <div class="panel controls">
     <h2>Offloading insole</h2>
     <p class="muted">From a plantar pressure map to a total-contact insole whose stiffness is graded to even out pressure. Everything runs on this device; nothing is uploaded.</p>
-    <label>Pressure map <span class="hint">PNG from a pressure mat, heel at the bottom; brighter = higher</span>
+    <label>Pressure map <span class="hint">a picture from a pressure mat, heel at the bottom; a rainbow scale or brighter = higher</span>
       <input type="file" id="pmap" accept="image/*" /></label>
     <p class="info" id="mapInfo" role="status"></p><button type="button" class="link" id="mapSample" hidden>Use the sample map</button>
     <div class="row">
@@ -78,7 +84,7 @@
     <h2>Any model</h2>
     <p class="muted">Load a model, say where it should be soft or stiff, and SHORE fills it with graded gyroids of your loaded filaments.</p>
     <label>Model <span class="hint">STL, OBJ, or a 3MF from Orca, Bambu Studio, MakerWorld or CAD</span><input type="file" id="stl" accept=".stl,.obj,.3mf" /></label>
-    <p class="info" id="modelInfo" role="status"></p><button type="button" class="link" id="stlSample" hidden>Use the sample shape</button>
+    <p class="info" id="modelInfo" role="status"></p><button type="button" class="link" id="stlSample" hidden>Use the sample shape</button> <button type="button" class="link" id="stlGrip">Try the sample grip</button>
     <label>Start from<select id="preset">
       <option value="grip">Tool handle: soft skin, stiff core</option>
       <option value="finger">Soft robot finger: stiff back, soft tip</option>
@@ -87,6 +93,7 @@
       <option value="custom">My own zones</option>
     </select></label>
     <label>Stiffness everywhere else (MPa)<input type="number" id="base" min="0.5" max="3500" step="any" /></label>
+    <p class="muted">Where zones overlap, the later one wins.</p>
     <div class="zones" id="zones"></div>
     <div class="add"><button type="button" data-add="gradient">+ Gradient</button><button type="button" data-add="sphere">+ Sphere</button><button type="button" data-add="box">+ Box</button></div>
     <p class="inline-error" id="specError" role="alert"></p>

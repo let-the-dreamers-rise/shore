@@ -201,6 +201,8 @@ export function checkSpec(spec) {
   const num = (v, what) => { if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`${what} needs a number.`); };
   const stiff = (v, what) => { num(v, what); if (v <= 0) throw new Error(`${what} must be above 0 MPa.`); };
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new Error('The zones must be an object such as {"base": 8, "zones": []}.');
+  const known = (o, keys, what) => { const k = Object.keys(o).find((x) => !keys.includes(x)); if (k) throw new Error(`${what} has an entry "${k}" that SHORE doesn't know. It takes ${keys.join(", ")}.`); };
+  known(spec, ["base", "zones"], "The zones object");
   stiff(spec.base, "The stiffness everywhere else");
   if (spec.zones !== undefined && !Array.isArray(spec.zones)) throw new Error("\"zones\" must be a list.");
   (spec.zones ?? []).forEach((z, n) => {
@@ -208,7 +210,9 @@ export function checkSpec(spec) {
     if (z?.type === "gradient") {
       if (!["x", "y", "z"].includes(z.axis)) throw new Error(`${name}: the axis must be x, y or z.`);
       stiff(z.from, `${name} "from"`); stiff(z.to, `${name} "to"`);
+      known(z, ["type", "axis", "from", "to"], name);
     } else if (z?.type === "sphere" || z?.type === "box") {
+      known(z, ["type", ...(z.type === "box" ? ["min", "max"] : ["center", "radius"]), "E", "blend"], name);
       for (const k of z.type === "box" ? ["min", "max"] : ["center"]) {
         if (!Array.isArray(z[k]) || z[k].length !== 3) throw new Error(`${name}: "${k}" needs three numbers.`);
         z[k].forEach((v) => num(v, `${name} "${k}"`));
